@@ -371,6 +371,8 @@ Covered scenarios:
 - Comments authorization and creation
 - Real MongoDB aggregation accuracy for dashboard statistics
 - Admin-only user listing with password omission
+- Out-of-range pagination rejection (`400`) and literal regex escaping in search queries
+- Non-existent assignee rejection (`404`), blocking employee edits on `Resolved` tickets (`403`), admin reopening of `Closed` tickets, and no-op status update audit protection
 
 ---
 
@@ -388,22 +390,35 @@ Covered scenarios:
 
 ## Screenshots
 
-> Add screenshots of your running application before submitting the assessment.
+### Login Page
+![CloudDesk Login Page](docs/Screenshots/login.png)
 
-| View | Screenshot |
-| --- | --- |
-| Login (Dark Mode) | `docs/screenshots/login.png` |
-| Dashboard Analytics | `docs/screenshots/dashboard.png` |
-| Ticket Management | `docs/screenshots/tickets.png` |
-| Ticket Details & Comments | `docs/screenshots/ticket-details.png` |
-| User Management (Admin) | `docs/screenshots/users.png` |
-| Light Mode View | `docs/screenshots/light-mode.png` |
+### Administrator Dashboard (Global Analytics)
+![CloudDesk Admin Dashboard](docs/Screenshots/admin-dashboard.png)
+
+### Employee Dashboard (Personal Scope)
+![CloudDesk Employee Dashboard](docs/Screenshots/employee-dashboard.png)
+
+### Tickets Management (Search, Filters, Sort & Pagination)
+![CloudDesk Tickets List](docs/Screenshots/tickets.png)
+
+### Ticket Details, Resolution Notes & Activity History
+![CloudDesk Ticket Details](docs/Screenshots/ticket-details.png)
+
+### Create New Ticket Modal
+![CloudDesk Create Ticket Modal](docs/Screenshots/create-ticket-modal.png)
+
+### User Management (Admin Only)
+![CloudDesk User Management](docs/Screenshots/users.png)
+
+### Profile & Security Settings
+![CloudDesk Profile Page](docs/Screenshots/profile.png)
 
 ---
 
 ## Code0 AI Development Experience
 
-A structured template for documenting actual **Code0 VS Code extension** usage is maintained in [`docs/CODE0_USAGE.md`](docs/CODE0_USAGE.md). Entries are intentionally left ready to be filled in after hands-on use with Code0 — no fabricated usage is recorded.
+All five required **Code0 (CodeZero) VS Code extension** activities — application architecture, backend API audit, MongoDB schema/index review, React component review, and edge-case test generation — have been executed and documented with independent verification, accepted improvements, and rejected suggestions in [`docs/CODE0_USAGE.md`](docs/CODE0_USAGE.md).
 
 ---
 

@@ -242,4 +242,131 @@ describe('Tickets & RBAC API', () => {
       .send({ body: 'Should be blocked.' });
     expect(outsiderComment.status).toBe(403);
   });
+
+  test('Rejects out-of-range pagination query parameters with 400', async () => {
+    const { token } = await createTestUser();
+
+    const pageZero = await request(app)
+      .get('/api/tickets?page=0&limit=10')
+      .set('Authorization', `Bearer ${token}`);
+    expect(pageZero.status).toBe(400);
+
+    const hugeLimit = await request(app)
+      .get('/api/tickets?page=1&limit=999')
+      .set('Authorization', `Bearer ${token}`);
+    expect(hugeLimit.status).toBe(400);
+
+    const validPage = await request(app)
+      .get('/api/tickets?page=1&limit=10')
+      .set('Authorization', `Bearer ${token}`);
+    expect(validPage.status).toBe(200);
+    expect(validPage.body.meta.pagination.page).toBe(1);
+    expect(validPage.body.meta.pagination.limit).toBe(10);
+  });
+
+  test('Search escapes regex special characters and matches literally', async () => {
+    const { token } = await createTestUser();
+
+    await createSampleTicket(token, { title: 'Invoice for Q4 2024' });
+    await createSampleTicket(token, { title: 'Quarterly report (final)' });
+
+    // `.*` must be treated literally (0 matches), not as a wildcard
+    const wildcardAttempt = await request(app)
+      .get(`/api/tickets?search=${encodeURIComponent('.*')}`)
+      .set('Authorization', `Bearer ${token}`);
+    expect(wildcardAttempt.status).toBe(200);
+    expect(wildcardAttempt.body.data.tickets).toHaveLength(0);
+
+    // Parentheses must match literally without throwing a regex syntax error
+    const parenSearch = await request(app)
+      .get(`/api/tickets?search=${encodeURIComponent('(final)')}`)
+      .set('Authorization', `Bearer ${token}`);
+    expect(parenSearch.status).toBe(200);
+    expect(parenSearch.body.data.tickets).toHaveLength(1);
+    expect(parenSearch.body.data.tickets[0].title).toBe('Quarterly report (final)');
+
+    for (const char of ['(', ')', '[', ']', '$', '^', '+', '?']) {
+      const res = await request(app)
+        .get(`/api/tickets?search=${encodeURIComponent(char)}`)
+        .set('Authorization', `Bearer ${token}`);
+      expect(res.status).toBe(200);
+      expect(Array.isArray(res.body.data.tickets)).toBe(true);
+    }
+  });
+
+  test('Rejects assigning ticket to non-existent user with 404', async () => {
+    const emp = await createTestUser({ email: 'assignemp@clouddesk.test' });
+    const admin = await createTestUser({
+      email: 'assignadmin@clouddesk.test',
+      role: ROLES.ADMIN,
+    });
+
+    const created = await createSampleTicket(emp.token);
+    const ticketId = created.body.data.ticket._id;
+    const fakeUserId = new mongoose.Types.ObjectId();
+
+    const res = await request(app)
+      .patch(`/api/tickets/${ticketId}/assign`)
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({ assignedTo: fakeUserId.toString() });
+
+    expect(res.status).toBe(404);
+    expect(res.body.success).toBe(false);
+  });
+
+  test('Employee cannot edit a Resolved ticket (403)', async () => {
+    const emp = await createTestUser({ email: 'resolvedemp@clouddesk.test' });
+    const admin = await createTestUser({
+      email: 'resolvedadmin@clouddesk.test',
+      role: ROLES.ADMIN,
+    });
+
+    const created = await createSampleTicket(emp.token);
+    const ticketId = created.body.data.ticket._id;
+
+    await request(app)
+      .patch(`/api/tickets/${ticketId}/status`)
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({ status: 'Resolved', resolutionNotes: 'Fixed.' });
+
+    const res = await request(app)
+      .patch(`/api/tickets/${ticketId}`)
+      .set('Authorization', `Bearer ${emp.token}`)
+      .send({ title: 'Trying to edit resolved ticket' });
+
+    expect(res.status).toBe(403);
+  });
+
+  test('Admin can reopen a Closed ticket and no-op status updates do not spam activityHistory', async () => {
+    const emp = await createTestUser({ email: 'reopenemp@clouddesk.test' });
+    const admin = await createTestUser({
+      email: 'reopenadmin@clouddesk.test',
+      role: ROLES.ADMIN,
+    });
+
+    const created = await createSampleTicket(emp.token);
+    const ticketId = created.body.data.ticket._id;
+
+    const closed = await request(app)
+      .patch(`/api/tickets/${ticketId}/status`)
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({ status: 'Closed', resolutionNotes: 'Done.' });
+    const historyAfterClose = closed.body.data.ticket.activityHistory.length;
+
+    // Identical status + notes update must not append a redundant audit entry
+    const noop = await request(app)
+      .patch(`/api/tickets/${ticketId}/status`)
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({ status: 'Closed', resolutionNotes: 'Done.' });
+    expect(noop.status).toBe(200);
+    expect(noop.body.data.ticket.activityHistory).toHaveLength(historyAfterClose);
+
+    // Reopen Closed -> Open
+    const reopened = await request(app)
+      .patch(`/api/tickets/${ticketId}/status`)
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({ status: 'Open', resolutionNotes: 'Reopened for follow-up.' });
+    expect(reopened.status).toBe(200);
+    expect(reopened.body.data.ticket.status).toBe('Open');
+  });
 });

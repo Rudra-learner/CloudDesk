@@ -17,6 +17,12 @@ const counterSchema = new mongoose.Schema(
   { versionKey: false }
 );
 
+/**
+ * Generates the next unique sequence number atomically using MongoDB's $inc + upsert.
+ * Default startAt = 1000 produces human-friendly ticket numbers starting at CD-1001.
+ * Note: small gaps are possible if a subsequent schema validation or write fails;
+ * uniqueness is always guaranteed by the unique index on Ticket.ticketNumber.
+ */
 counterSchema.statics.getNextSequence = async function getNextSequence(name, startAt = 1000) {
   const counter = await this.findByIdAndUpdate(
     name,

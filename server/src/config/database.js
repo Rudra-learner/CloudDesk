@@ -7,6 +7,18 @@ async function connectDatabase(uri = process.env.MONGODB_URI) {
 
   mongoose.set('strictQuery', true);
 
+  if (process.env.NODE_ENV !== 'test' && mongoose.connection.listenerCount('error') === 0) {
+    mongoose.connection.on('error', (err) => {
+      console.error('MongoDB connection error:', err.message);
+    });
+    mongoose.connection.on('disconnected', () => {
+      console.warn('MongoDB disconnected.');
+    });
+    mongoose.connection.on('reconnected', () => {
+      console.log('MongoDB reconnected.');
+    });
+  }
+
   const connection = await mongoose.connect(uri, {
     autoIndex: process.env.NODE_ENV !== 'production',
     serverSelectionTimeoutMS: 10000,

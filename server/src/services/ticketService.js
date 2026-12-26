@@ -16,8 +16,10 @@ function isAdmin(user) {
 }
 
 function assertTicketAccess(ticket, user) {
+  if (isAdmin(user)) return;
+
   const ownerId = ticket.createdBy?._id?.toString() || ticket.createdBy?.toString();
-  if (!isAdmin(user) && ownerId !== user._id.toString()) {
+  if (!ownerId || ownerId !== user._id.toString()) {
     throw new ApiError(403, 'You do not have permission to access this ticket.');
   }
 }
@@ -265,12 +267,22 @@ async function addComment(ticketId, body, user) {
 }
 
 async function assignTicket(ticketId, assignedTo, adminUser) {
+  if (!isAdmin(adminUser)) {
+    throw new ApiError(403, 'Only administrators can assign tickets.');
+  }
+
   const ticket = await Ticket.findById(ticketId);
   if (!ticket) {
     throw new ApiError(404, 'Ticket not found.');
   }
 
   const nextAssigneeId = assignedTo === '' ? null : assignedTo;
+  const currentAssigneeId = ticket.assignedTo ? ticket.assignedTo.toString() : null;
+
+  // Skip no-op updates to keep the activity audit trail clean
+  if (nextAssigneeId === currentAssigneeId) {
+    return findPopulatedTicketById(ticket._id);
+  }
 
   if (nextAssigneeId === null) {
     ticket.assignedTo = null;
@@ -299,29 +311,45 @@ async function assignTicket(ticketId, assignedTo, adminUser) {
 }
 
 async function updateTicketStatus(ticketId, { status, resolutionNotes }, adminUser) {
+  if (!isAdmin(adminUser)) {
+    throw new ApiError(403, 'Only administrators can update ticket status.');
+  }
+
   const ticket = await Ticket.findById(ticketId);
   if (!ticket) {
     throw new ApiError(404, 'Ticket not found.');
   }
 
   const previousStatus = ticket.status;
-  ticket.status = status;
+  const statusChanged = previousStatus !== status;
+  const notesChanged =
+    resolutionNotes !== undefined && resolutionNotes !== ticket.resolutionNotes;
 
-  if (resolutionNotes !== undefined) {
+  if (!statusChanged && !notesChanged) {
+    return findPopulatedTicketById(ticket._id);
+  }
+
+  if (statusChanged) {
+    ticket.status = status;
+  }
+  if (notesChanged) {
     ticket.resolutionNotes = resolutionNotes;
   }
 
-  const description =
-    previousStatus !== status
-      ? `${adminUser.name} changed status from ${previousStatus} to ${status}`
-      : `${adminUser.name} updated resolution notes`;
-
-  ticket.activityHistory.push({
-    action: 'status_changed',
-    description,
-    performedBy: adminUser._id,
-    meta: { from: previousStatus, to: status },
-  });
+  if (statusChanged) {
+    ticket.activityHistory.push({
+      action: 'status_changed',
+      description: `${adminUser.name} changed status from ${previousStatus} to ${status}`,
+      performedBy: adminUser._id,
+      meta: { from: previousStatus, to: status },
+    });
+  } else {
+    ticket.activityHistory.push({
+      action: 'updated',
+      description: `${adminUser.name} updated resolution notes`,
+      performedBy: adminUser._id,
+    });
+  }
 
   await ticket.save();
   return findPopulatedTicketById(ticket._id);

@@ -33,6 +33,8 @@ export function TicketDetailsPage() {
 
   const [ticket, setTicket] = useState(null);
   const [users, setUsers] = useState([]);
+  const [loadingUsers, setLoadingUsers] = useState(false);
+  const [usersError, setUsersError] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -76,13 +78,26 @@ export function TicketDetailsPage() {
   }, [fetchTicket]);
 
   useEffect(() => {
-    if (!isAdmin) return;
+    if (!isAdmin) return undefined;
+    let active = true;
+    setLoadingUsers(true);
+    setUsersError('');
+
     userService
       .list()
-      .then((list) => setUsers(list))
+      .then((list) => {
+        if (active) setUsers(list);
+      })
       .catch(() => {
-        // Non-blocking fallback
+        if (active) setUsersError('Could not load assignee list.');
+      })
+      .finally(() => {
+        if (active) setLoadingUsers(false);
       });
+
+    return () => {
+      active = false;
+    };
   }, [isAdmin]);
 
   const handleAddComment = async (body) => {
@@ -183,7 +198,12 @@ export function TicketDetailsPage() {
 
         <div className="flex items-center gap-2">
           {canEdit && (
-            <button type="button" onClick={() => setEditOpen(true)} className="btn-secondary py-2 text-xs">
+            <button
+              type="button"
+              onClick={() => setEditOpen(true)}
+              className="btn-secondary py-2 text-xs"
+              aria-label={`Edit ticket ${ticket.ticketNumber}`}
+            >
               <Pencil className="h-3.5 w-3.5" />
               Edit ticket
             </button>
@@ -193,6 +213,7 @@ export function TicketDetailsPage() {
               type="button"
               onClick={() => setDeleteOpen(true)}
               className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-medium text-rose-700 transition-colors hover:bg-rose-100 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300 dark:hover:bg-rose-500/20"
+              aria-label={`Delete ticket ${ticket.ticketNumber}`}
             >
               <Trash2 className="h-3.5 w-3.5" />
               Delete
@@ -367,15 +388,23 @@ export function TicketDetailsPage() {
                     id="admin-assignee"
                     value={assigneeInput}
                     onChange={(e) => setAssigneeInput(e.target.value)}
-                    className="input-field py-2 text-xs"
+                    disabled={loadingUsers}
+                    className="input-field py-2 text-xs disabled:opacity-60"
                   >
-                    <option value="">Unassigned</option>
+                    <option value="">
+                      {loadingUsers ? 'Loading assignees...' : 'Unassigned'}
+                    </option>
                     {users.map((u) => (
                       <option key={u._id} value={u._id}>
                         {u.name} ({u.role === 'admin' ? 'Admin' : 'Employee'})
                       </option>
                     ))}
                   </select>
+                  {usersError && (
+                    <p className="mt-1 text-[11px] text-amber-600 dark:text-amber-400">
+                      {usersError}
+                    </p>
+                  )}
                 </div>
 
                 <div>
